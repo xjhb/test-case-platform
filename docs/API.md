@@ -33,6 +33,8 @@
 - [23. 阶段门禁 `/api/gates`](#23-阶段门禁)
 - [24. 数据字典 `/api/dict`](#24-数据字典)
 - [25. 项目模板 `/api/project-templates`](#25-项目模板)
+- [26. 数据血缘与影响分析 `/api/lineage`](#26-数据血缘与影响分析)
+- [27. 接口测试 `/api/apitest`](#27-接口测试)
 
 ---
 
@@ -1100,6 +1102,189 @@ GET /api/lineage/overview?project_id=1
 `traceability` 仍然保留,给列表页弹窗用;血缘接口在其之上做整图与影响面分析,两者口径一致:
 用例追溯的缺陷集合同样包含「仅挂执行记录」的缺陷,缺陷追溯同样会从执行记录回溯用例与批次
 (响应里带 `via_run: true` 标记)。
+
+---
+
+## 27. 接口测试
+
+**前缀**: `/api/apitest`
+
+| 方法 | 路径 | 说明 | 权限 |
+|------|------|------|------|
+| GET | `/assert-catalog` | 取值来源/比较方式/请求体类型等编辑器目录 | 登录用户 |
+| GET | `/cases` | 接口用例列表(按模块/关键字/启用筛选) | 项目成员 |
+| GET | `/modules` | 该项目已用过的模块名及用例数 | 项目成员 |
+| POST | `/cases` | 新建接口用例 | 可编辑 |
+| GET | `/cases/{id}` | 用例详情(认证信息脱敏) | 项目成员 |
+| PUT | `/cases/{id}` | 修改接口用例 | 可编辑 |
+| DELETE | `/cases/{id}` | 删除接口用例 | 可编辑 |
+| POST | `/cases/{id}/run` | 执行单条用例 | 可编辑 |
+| POST | `/cases/batch-run` | 批量执行(按 ID 列表或按模块) | 可编辑 |
+| GET | `/cases/{id}/runs` | 该用例的历史执行记录 | 项目成员 |
+| GET | `/scenarios` | 场景列表 | 项目成员 |
+| POST | `/scenarios` | 新建场景(步骤编排) | 可编辑 |
+| GET | `/scenarios/{id}` | 场景详情 | 项目成员 |
+| PUT | `/scenarios/{id}` | 修改场景 | 可编辑 |
+| DELETE | `/scenarios/{id}` | 删除场景 | 可编辑 |
+| POST | `/scenarios/{id}/run` | 按步骤顺序执行场景 | 可编辑 |
+| GET | `/scenarios/{id}/runs` | 该场景的历史执行记录 | 项目成员 |
+| GET | `/runs` | 执行记录列表(多维筛选) | 项目成员 |
+| GET | `/runs/{id}` | 执行记录详情(含请求响应快照) | 项目成员 |
+| GET | `/stats` | 接口测试统计与趋势 | 项目成员 |
+| POST | `/runs/{id}/to-defect` | 失败记录一键转缺陷 | 可编辑 |
+
+执行是**真发 HTTP 请求**(见 `backend/app/apitest.py`),不是模拟。三张表:`api_cases`、
+`api_scenarios`、`api_runs`,由 `Base.metadata.create_all` 自动建。
+
+### 变量与地址
+
+- 请求地址、请求头、查询参数、请求体、认证信息、断言路径与期望值里都可以写 `${变量名}`,执行时替换
+- 变量来源:执行时传入的 `variables`、场景级 `variables`、步骤级 `variables`,以及上一步「变量提取」的结果;
+  优先级为后者覆盖前者,批量执行与场景内按顺序传递
+- 变量名需匹配 `^[A-Za-z_][A-Za-z0-9_]{0,63}$`
+- 地址以 `/` 开头时拼到所选测试环境的访问地址上;写完整 `http(s)://` 地址则直连
+- 只允许 http/https,且必须带主机名;云元数据等内网地址默认拦截(`APITEST_BLOCKED_HOSTS` 可配)
+
+### 断言与提取
+
+`assertions[]` 每项:`source`(`status_code`/`duration_ms`/`header`/`json`/`text`)、`expr`(取值路径,
+如 `data.list[0].name`)、`op`(`eq`/`ne`/`contains`/`not_contains`/`regex`/`gt`/`ge`/`lt`/`le`/
+`exists`/`not_exists`)、`expected`、`enabled`。
+
+**期望状态码始终参与判定**,额外断言任一条不通过整条用例即失败。
+`extract[]` 每项:`var`、`source`、`expr`、`enabled`,提取结果写入本次执行的变量表。
+
+### 执行接口用例
+
+```
+POST /api/apitest/cases/{id}/run
+```
+
+```json
+{ "env_id": 3, "variables": {"userId": "1001"}, "plan_id": 18, "stage": "SIT" }
+```
+
+| 字段 | 说明 |
+|------|------|
+| `env_id` | 测试环境;地址写完整可不选 |
+| `variables` | 执行期变量,覆盖用例里的占位符 |
+| `plan_id` | 测试批次;**与 `testcase_id` 同时具备时回写一条功能执行记录** |
+| `stage` | `SIT`/`UAT`/`PRE`,默认 SIT |
+
+用例若关联了功能用例(`testcase_id`)且指定了 `plan_id`,执行结果会写成一条 `TestRun`,
+进入既有的通过率、测试报告与阶段门禁口径,而不是自成一套数字。回写的 `run_id` 在执行记录里可见。
+
+返回执行记录详情(含 `request_headers`/`request_body`/`response_headers`/`response_body`)。
+
+### 批量执行
+
+```
+POST /api/apitest/cases/batch-run
+```
+
+```json
+{
+  "project_id": 1, "case_ids": [121, 122], "only_enabled": true, "module": "",
+  "env_id": null, "variables": {}, "plan_id": null, "stage": "SIT", "stop_on_fail": false
+}
+```
+
+- `case_ids` 最多 100 条;**给了 `case_ids` 就按调用方给的顺序执行**(批量内变量按序传递,不能重排),
+  不给则按 `module` 圈选并按模块+ID 排序
+- `only_enabled` 默认 true,停用用例直接跳过
+- `stop_on_fail` 为 true 时遇到第一条失败即中断,后续用例计入 `skipped`
+
+```json
+{
+  "batch_id": "a54a5f80b8084494", "total": 2, "executed": 2,
+  "passed": 2, "failed": 0, "skipped": 0, "errors": [],
+  "env_id": null, "duration_ms": 813, "runs": [ ... ]
+}
+```
+
+`total` 是命中条数,`executed` 是真正发出的条数,差额进 `errors`(配置错误,如环境不存在)或 `skipped`。
+
+### 场景编排
+
+`steps[]` 每项:`api_case_id`、`name`、`on_fail`(`stop` 中断 / `continue` 继续)、`variables[]`。
+最多 50 步;步骤里的用例必须属于同一项目,否则 400。
+
+`POST /api/apitest/scenarios/{id}/run` 按顺序执行,上一步提取的变量自动带入下一步:
+
+```json
+{
+  "batch_id": "0f5b1ec7056046f2", "scenario_id": 16, "name": "登录场景", "status": "通过",
+  "total_steps": 3, "executed": 2, "passed": 2, "failed": 0,
+  "skipped": [{"step_index": 2, "api_case_id": 130, "reason": "前序步骤失败,已中断"}],
+  "variables": {"token": "***"}, "duration_ms": 4432, "runs": [ ... ]
+}
+```
+
+步骤引用的用例已被删除时记入 `skipped`(原因「接口用例已被删除」)并继续,不算执行失败。
+场景的 `last_status`/`last_run_at` 同步更新。
+
+### 执行记录
+
+```
+GET /api/apitest/runs?project_id=1&kind=case&passed=false&api_case_id=121&scenario_id=16&batch_id=xxx&env_id=3&days=7&limit=100
+```
+
+| 参数 | 说明 |
+|------|------|
+| `kind` | `case` 单用例 / `scenario` 场景步骤,空为全部 |
+| `passed` | `true`/`false`,不传为全部 |
+| `api_case_id` | 只看某条用例的历史(列表页「历史」按钮走这个) |
+| `scenario_id` / `batch_id` / `env_id` | 按场景、批次号、环境收窄 |
+| `days` | 0-365,0 为不限,默认 0 |
+| `limit` | 1-500,默认 50 |
+
+列表项不含请求响应正文;`GET /runs/{id}` 才返回完整快照。
+
+### 脱敏口径
+
+- `Authorization`、`Cookie`、`token` 等敏感请求头在执行记录里一律存为 `***`
+- 用例的认证信息(Bearer/Basic/自定义头的值)**查询时也只返回 `***`**,并附 `auth_value_set: true`
+  表示库里确有值;更新时原样回传 `***` 即表示「不修改」,保留原值,避免脱敏占位符把真凭证覆盖掉
+- 响应体最多保存 2MB(`MAX_RESPONSE_BYTES`),超出截断
+
+这条口径是闭环的:因为查询接口本身也不回显凭证,所以「调本系统接口」的接口用例执行记录里
+同样不会出现 token 明文。
+
+### 统计
+
+```
+GET /api/apitest/stats?project_id=1&days=7
+```
+
+```json
+{
+  "cases": {"total": 12, "enabled": 10, "never_run": 3},
+  "scenarios": 2,
+  "runs": {"total": 80, "passed": 62, "pass_rate": 77.5, "avg_duration_ms": 210},
+  "recent": {"total": 30, "passed": 25, "pass_rate": 83.3},
+  "latest_pass_rate": 83.3,
+  "trend": [{"date": "2026-11-10", "total": 12, "passed": 10}],
+  "top_failures": [{"name": "开户接口", "count": 4}]
+}
+```
+
+`runs.pass_rate` 是历次通过率,`latest_pass_rate` 是**每条用例只取最近一次结果**的通过率,
+口径与功能用例通过率一致。统计里的通过数一律用整数计数聚合,不能对布尔列直接求和。
+
+### 失败转缺陷
+
+```
+POST /api/apitest/runs/{id}/to-defect
+```
+
+```json
+{ "title": "开户接口 接口测试未通过", "severity": "严重", "priority": "P1",
+  "assignee_id": 5, "description": "补充说明" }
+```
+
+`severity`/`priority` 留空时取数据字典里该项目的**常规档位**(不是首项),并校验取值合法;
+通过的记录转缺陷返回 400。生成的缺陷描述自动带上接口、状态码、耗时、未通过断言(最多 10 条)、
+请求体与响应体快照,以及来源执行记录编号,开发不必再问一遍。
 
 ---
 

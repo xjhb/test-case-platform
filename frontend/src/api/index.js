@@ -365,6 +365,37 @@ export const lineageApi = {
   overview: (projectId) => request.get('/lineage/overview', { params: { project_id: projectId } }),
 }
 
+// ---- 接口测试 ----
+export const apiTestApi = {
+  catalog: () => request.get('/apitest/assert-catalog'),
+  stats: (params) => request.get('/apitest/stats', { params }),
+
+  // 接口用例
+  listCases: (params) => request.get('/apitest/cases', { params }),
+  modules: (projectId) => request.get('/apitest/modules', { params: { project_id: projectId } }),
+  getCase: (id) => request.get(`/apitest/cases/${id}`),
+  createCase: (data) => request.post('/apitest/cases', data),
+  updateCase: (id, data) => request.put(`/apitest/cases/${id}`, data),
+  removeCase: (id) => request.delete(`/apitest/cases/${id}`),
+  runCase: (id, data) => request.post(`/apitest/cases/${id}/run`, data),
+  batchRun: (data) => request.post('/apitest/cases/batch-run', data),
+  caseRuns: (id, params) => request.get(`/apitest/cases/${id}/runs`, { params }),
+
+  // 场景编排
+  listScenarios: (params) => request.get('/apitest/scenarios', { params }),
+  getScenario: (id) => request.get(`/apitest/scenarios/${id}`),
+  createScenario: (data) => request.post('/apitest/scenarios', data),
+  updateScenario: (id, data) => request.put(`/apitest/scenarios/${id}`, data),
+  removeScenario: (id) => request.delete(`/apitest/scenarios/${id}`),
+  runScenario: (id, data) => request.post(`/apitest/scenarios/${id}/run`, data),
+  scenarioRuns: (id, params) => request.get(`/apitest/scenarios/${id}/runs`, { params }),
+
+  // 执行记录
+  listRuns: (params) => request.get('/apitest/runs', { params }),
+  getRun: (id) => request.get(`/apitest/runs/${id}`),
+  toDefect: (id, data) => request.post(`/apitest/runs/${id}/to-defect`, data),
+}
+
 // ---- 测试用例导出(浏览器直接下载,需手动带 token) ----
 export const testcaseExportUrl = (projectId) => `/api/testcases/export?project_id=${projectId}`
 

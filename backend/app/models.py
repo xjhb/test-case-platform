@@ -540,3 +540,102 @@ class ProjectTemplate(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ===================== P2-6: 接口测试 =====================
+class ApiCase(Base):
+    """接口用例:一条可重复执行的 HTTP 请求 + 断言 + 变量提取。
+
+    请求内容里的 ${var} 在执行时用变量表替换;path 以 / 开头时拼到所选环境的 url 上。
+    """
+
+    __tablename__ = "api_cases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    module: Mapped[str] = mapped_column(String(64), default="", index=True)  # 业务分组,如 账户服务
+    method: Mapped[str] = mapped_column(String(8), default="GET")
+    path: Mapped[str] = mapped_column(String(500), default="")  # 绝对地址或以 / 开头的相对路径
+    headers: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{key,value,enabled}]
+    params: Mapped[str] = mapped_column(Text, default="[]")  # JSON: query 参数 [{key,value,enabled}]
+    body_type: Mapped[str] = mapped_column(String(16), default="none")  # none/json/form/raw
+    body: Mapped[str] = mapped_column(Text, default="")
+    auth_type: Mapped[str] = mapped_column(String(16), default="none")  # none/bearer/basic/header
+    auth_value: Mapped[str] = mapped_column(Text, default="")  # 支持 ${var},界面与日志一律脱敏
+    timeout_ms: Mapped[int] = mapped_column(Integer, default=10000)
+    expected_status: Mapped[int] = mapped_column(Integer, default=200)
+    assertions: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{source,expr,op,expected,enabled}]
+    extract: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{var,source,expr}]
+    testcase_id: Mapped[int | None] = mapped_column(
+        ForeignKey("testcases.id", ondelete="SET NULL"), nullable=True, index=True
+    )  # 关联功能用例:执行时可回写一条 TestRun,让接口结果进入既有统计与门禁口径
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[str] = mapped_column(String(16), default="")  # 通过/失败/异常
+
+
+class ApiScenario(Base):
+    """接口场景:按顺序执行多条接口用例,前一步提取的变量传给后一步"""
+
+    __tablename__ = "api_scenarios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    variables: Mapped[str] = mapped_column(Text, default="[]")  # JSON: 场景级初始变量 [{key,value}]
+    steps: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{api_case_id,name,on_fail,variables}]
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[str] = mapped_column(String(16), default="")
+
+
+class ApiRun(Base):
+    """接口执行记录:请求与响应快照、逐条断言结论、提取到的变量"""
+
+    __tablename__ = "api_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="case")  # case/scenario
+    api_case_id: Mapped[int | None] = mapped_column(
+        ForeignKey("api_cases.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    scenario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("api_scenarios.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    step_index: Mapped[int] = mapped_column(Integer, default=0)  # 场景内的第几步
+    batch_id: Mapped[str] = mapped_column(String(40), default="", index=True)  # 同一次批量/场景执行的分组标识
+    name: Mapped[str] = mapped_column(String(200), default="")
+    method: Mapped[str] = mapped_column(String(8), default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")  # 变量替换后的最终地址
+    env_id: Mapped[int | None] = mapped_column(
+        ForeignKey("test_environments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    testcase_id: Mapped[int | None] = mapped_column(
+        ForeignKey("testcases.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("testruns.id", ondelete="SET NULL"), nullable=True
+    )  # 同步回写的功能执行记录
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    request_headers: Mapped[str] = mapped_column(Text, default="")  # JSON,敏感头已脱敏
+    request_body: Mapped[str] = mapped_column(Text, default="")
+    response_headers: Mapped[str] = mapped_column(Text, default="")  # JSON
+    response_body: Mapped[str] = mapped_column(Text, default="")  # 截断保存,见 apitest.MAX_RESPONSE_CHARS
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", index=True)
+    error: Mapped[str] = mapped_column(Text, default="")  # 连接失败/超时等异常信息
+    assertion_results: Mapped[str] = mapped_column(Text, default="[]")  # JSON: 逐条断言的实际值与结论
+    extracted: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{var,source,expr,value,found}]
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")  # manual/batch/scenario/api
+    executed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    executed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)

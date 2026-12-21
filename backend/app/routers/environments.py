@@ -1,7 +1,7 @@
 """测试环境台账:项目维度的环境配置,执行记录按环境归属。"""
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -25,11 +25,17 @@ def _to_out(rows: list[TestEnvironment], db: Session) -> list[EnvOut]:
         for u in db.execute(select(User).where(User.id.in_([e.owner_id for e in rows if e.owner_id] or [0]))).scalars()
     }
     stat_rows = db.execute(
-        select(TestRun.env_id, func.count(), func.sum(TestRun.status == "失败"), func.sum(TestRun.status == "阻塞"))
+        select(
+            TestRun.env_id,
+            func.count(),
+            # sum(布尔表达式) 会被 SQLAlchemy 按布尔类型回收(多条失败只算出 True),用 case 转成整数
+            func.sum(case((TestRun.status == "失败", 1), else_=0)),
+            func.sum(case((TestRun.status == "阻塞", 1), else_=0)),
+        )
         .where(TestRun.env_id.in_(ids))
         .group_by(TestRun.env_id)
     ).all()
-    stat = {eid: {"total": t or 0, "failed": f or 0, "blocked": b or 0} for eid, t, f, b in stat_rows}
+    stat = {eid: {"total": t or 0, "failed": int(f or 0), "blocked": int(b or 0)} for eid, t, f, b in stat_rows}
     out = []
     for e in rows:
         item = EnvOut.model_validate(e)

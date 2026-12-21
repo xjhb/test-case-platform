@@ -180,6 +180,10 @@ onBeforeUnmount(() => {
           <el-icon><Connection /></el-icon>
           <span>自动化集成</span>
         </el-menu-item>
+        <el-menu-item index="/apitests">
+          <el-icon><Promotion /></el-icon>
+          <span>接口测试</span>
+        </el-menu-item>
         <el-menu-item v-if="auth.role === 'admin'" index="/integrations">
           <el-icon><Link /></el-icon>
           <span>外部工具集成</span>

@@ -142,6 +142,12 @@ const routes = [
         meta: { title: '自动化集成' },
       },
       {
+        path: 'apitests',
+        name: 'apitests',
+        component: () => import('../views/ApiTests.vue'),
+        meta: { title: '接口测试' },
+      },
+      {
         path: 'integrations',
         name: 'integrations',
         component: () => import('../views/Integrations.vue'),
