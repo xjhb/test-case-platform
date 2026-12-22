@@ -35,6 +35,7 @@
 - [25. 项目模板 `/api/project-templates`](#25-项目模板)
 - [26. 数据血缘与影响分析 `/api/lineage`](#26-数据血缘与影响分析)
 - [27. 接口测试 `/api/apitest`](#27-接口测试)
+- [28. 开放平台 `/api/open`](#28-开放平台)
 
 ---
 
@@ -600,6 +601,8 @@ GET /api/logs/anchor?date=2026-11-10
 | GET | `/status` | 各通道是否已配置凭据(只返回变量名,不返回值) | 已登录 |
 | POST | `/self-test` | 通道连通性自检 | Admin |
 
+> 本节是外部系统调用本平台的**入向**接口;平台主动把业务事件推送到外部地址的
+> **出向 Webhook** 见第 28 节。
 > 集成凭据一律来自 `backend/.env` 或 Nacos,不提供在线录入。
 > 未配置凭据的通道调用写接口返回 **503**,detail 中列出缺失的变量名;
 > 远端不可达或返回错误返回 **502**。自检通道:邮件/CI/缺陷系统为只读探测,
@@ -1285,6 +1288,216 @@ POST /api/apitest/runs/{id}/to-defect
 `severity`/`priority` 留空时取数据字典里该项目的**常规档位**(不是首项),并校验取值合法;
 通过的记录转缺陷返回 400。生成的缺陷描述自动带上接口、状态码、耗时、未通过断言(最多 10 条)、
 请求体与响应体快照,以及来源执行记录编号,开发不必再问一遍。
+
+---
+
+## 28. 开放平台
+
+开放平台分两套入口:
+
+| 前缀 | 鉴权 | 用途 |
+|------|------|------|
+| `/api/open/v1` | API 令牌(`tcpat_` 开头) | 供 CI、脚本、外部系统读取项目数据、回写执行结果 |
+| `/api/open` | 管理员登录会话 | 后台「开放平台」页使用:管理令牌、Webhook 订阅与投递记录 |
+
+三张表 `api_tokens`、`webhook_subscriptions`、`webhook_deliveries` 由 `Base.metadata.create_all` 自动建。
+`/api/open/*` 管理接口全部要求管理员,非 admin 返回 403。
+
+### 28.1 API 令牌
+
+令牌明文形如 `tcpat_<随机串>`,**只在创建响应里返回一次**;库里只存 SHA-256 摘要,列表只回显前 12 位前缀与状态。
+调用 `/api/open/v1/*` 时二选一携带:
+
+```
+Authorization: Bearer tcpat_xxxxxxxx
+```
+
+```
+X-API-Key: tcpat_xxxxxxxx
+```
+
+| 方法 | 路径 | 说明 | 权限 |
+|------|------|------|------|
+| GET | `/api/open/catalog` | 能力目录:权限项、可订阅事件、令牌/密钥前缀、签名头与规则 | Admin |
+| GET | `/api/open/tokens` | 令牌列表(不含明文) | Admin |
+| POST | `/api/open/tokens` | 创建令牌,响应一次性返回明文 `token` | Admin |
+| POST | `/api/open/tokens/{id}/revoke` | 吊销令牌(不可恢复,重复吊销 400) | Admin |
+| DELETE | `/api/open/tokens/{id}` | 删除令牌(立即失效),返回 `{ok, message}` | Admin |
+
+```
+POST /api/open/tokens
+```
+
+```json
+{ "name": "CI 读写", "project_id": 3, "scopes": ["read", "write"], "expires_in_days": 30 }
+```
+
+| 字段 | 说明 |
+|------|------|
+| `name` | 必填,1-100 字 |
+| `project_id` | 绑定项目;不传为「全部项目」 |
+| `scopes` | `read`:读取项目、用例、批次、缺陷与执行记录;`write`:回写执行结果;至少一项,未知权限 400 |
+| `expires_in_days` | 有效期 1-3650 天;不传为永不过期 |
+
+列表项字段:`id`、`name`、`project_id`、`project_name`、`token_prefix`、`scopes`、`status`(`有效`/`已吊销`/`已过期`)、
+`created_by`、`created_by_name`、`created_at`、`expires_at`、`last_used_at`、`revoked_at`;仅创建响应额外含 `token` 明文。
+
+鉴权失败统一 401,`detail` 区分原因:`缺少访问令牌: 请使用 Authorization: Bearer <token> 或 X-API-Key 请求头`、
+`访问令牌无效`、`访问令牌已吊销`、`访问令牌已过期`、`访问令牌所属项目已不存在`。
+权限不足 403:`访问令牌缺少权限「write」(回写执行结果)`;访问绑定项目之外的项目 403:
+`访问令牌仅限项目#3,不能访问项目#4`。每次通过鉴权都会刷新 `last_used_at`。
+
+创建、吊销、删除令牌均写入操作日志(创建/吊销/删除API令牌)。
+
+### 28.2 开放接口(令牌)
+
+**前缀**: `/api/open/v1`
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|------|------|------|------|
+| GET | `/me` | 当前令牌信息:名称、前缀、绑定项目、权限、有效期、最近使用时间 | 有效令牌即可 |
+| GET | `/projects` | 令牌可见的项目列表(绑定项目时只含该项目) | read |
+| GET | `/projects/{project_id}/testcases` | 用例列表,分页返回 `{total, page, page_size, items}` | read |
+| GET | `/projects/{project_id}/plans` | 测试计划(批次)列表 | read |
+| GET | `/projects/{project_id}/defects` | 缺陷列表 | read |
+| GET | `/projects/{project_id}/runs` | 执行记录列表(附用例标题、环境名、执行人姓名) | read |
+| POST | `/projects/{project_id}/runs` | 回写执行结果 | write |
+
+读接口查询参数:
+
+| 接口 | 参数 |
+|------|------|
+| `testcases` | `keyword`(标题模糊)、`module`、`status`、`review_status`、`page`(默认 1)、`page_size`(1-200,默认 50);按 id 倒序 |
+| `plans` | 无;按 id 倒序 |
+| `defects` | `status`、`severity`、`priority`、`keyword`(标题模糊)、`limit`(1-500,默认 100);按 id 倒序 |
+| `runs` | `plan_id`、`stage`、`status`、`days`(0-3650,0 不限)、`limit`(1-500,默认 100);按 id 倒序 |
+
+项目不存在返回 404;绑定项目的令牌访问其他项目返回 403。
+
+#### 回写执行结果
+
+```
+POST /api/open/v1/projects/{project_id}/runs
+```
+
+```json
+{
+  "plan_id": 18, "stage": "SIT", "env_id": 3, "framework": "pytest", "build_number": "B-27",
+  "results": [
+    {"testcase_id": 101, "status": "通过", "remark": "冒烟通过", "screenshot": "", "duration_seconds": 12},
+    {"testcase_id": 102, "status": "失败", "remark": "断言失败"}
+  ]
+}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `plan_id` | 必填,须属于路径里的项目(否则 400),且未完成(否则 400) |
+| `stage` | `SIT`/`UAT`/`PRE`;留空取计划当前阶段 |
+| `env_id` | 测试环境,须属于该项目且未停用;不传不归属环境 |
+| `framework` / `build_number` | 写入执行备注前缀 `[framework] [Build#xx]`,并记入操作日志 |
+| `results[]` | 1-500 条:`testcase_id`、`status`(`通过`/`失败`/`阻塞`)、`remark`、`screenshot`、`duration_seconds`、`executed_at`(ISO 时间,缺省当前时间) |
+
+校验与落库复用 `/api/automation/batch` 同一套逻辑(`apply_results`):用例不存在、不属于该项目、未纳入计划用例范围、状态非法
+都不落库,逐条计入 `errors`(最多返回 20 条);写入的执行记录 `executed_by` 为令牌创建人(创建人已停用时 400);
+同步更新用例当前状态,计入通过率、报告与阶段门禁口径。失败条目会触发 `run.failed` Webhook(`run_source` 为「自动化回写」),
+一次请求的多条失败共用一个事件 id。成功写入后记操作日志「开放接口提交」。
+
+```json
+{ "plan_id": 18, "stage": "SIT", "total": 2, "success": 1, "failed": 1, "errors": ["用例#999: 未纳入计划#18的用例范围"] }
+```
+
+### 28.3 出向 Webhook
+
+平台在业务事件发生时,按项目下的订阅向外部地址 **POST** 带签名的 JSON。投递在后台线程执行,任何失败只落投递记录,不影响业务事务。
+(第 19 节 `/api/integrations/webhook` 是外部调本平台的**入向**回调,两者不是一回事。)
+
+| 方法 | 路径 | 说明 | 权限 |
+|------|------|------|------|
+| GET | `/api/open/webhooks` | 订阅列表,可按 `project_id` 筛选;含各订阅投递统计 | Admin |
+| POST | `/api/open/webhooks` | 新建订阅,响应一次性返回明文 `secret` | Admin |
+| PUT | `/api/open/webhooks/{id}` | 修改名称/地址/事件/启停(不能改项目与密钥) | Admin |
+| DELETE | `/api/open/webhooks/{id}` | 删除订阅及其全部投递记录,返回 `{ok, message}` | Admin |
+| POST | `/api/open/webhooks/{id}/rotate-secret` | 轮换签名密钥,新密钥只返回一次 `{id, secret}` | Admin |
+| POST | `/api/open/webhooks/{id}/test` | 同步发一条 `ping` 并返回投递结果 | Admin |
+| GET | `/api/open/webhooks/deliveries` | 投递记录列表 | Admin |
+| GET | `/api/open/webhooks/deliveries/{id}` | 投递详情(含完整请求体与目标地址) | Admin |
+| POST | `/api/open/webhooks/deliveries/{id}/retry` | 重新投递一次(同步执行并返回最新结果) | Admin |
+
+```
+POST /api/open/webhooks
+```
+
+```json
+{ "name": "缺陷群机器人", "project_id": 3, "url": "https://bot.example.com/hook", "events": ["defect.created"], "secret": "", "enabled": true }
+```
+
+| 字段 | 说明 |
+|------|------|
+| `name` | 必填,1-100 字 |
+| `project_id` | 所属项目,必填 |
+| `url` | http/https 且带主机名,最长 500;云元数据等内网地址拦截(`APITEST_BLOCKED_HOSTS`) |
+| `events` | 至少一个可订阅事件,未知事件 400(见下表) |
+| `secret` | 留空自动生成 `whsec_` 开头的密钥;手填需 8-128 字符 |
+| `enabled` | 默认 true;停用后不再产生新投递 |
+
+订阅列表项:`id`、`name`、`project_id`、`project_name`、`url`、`events`、`enabled`、`secret_masked`(`***`,不返回明文)、
+`has_secret`、`delivery_total`、`delivery_success`、`delivery_failed`、`last_status`、`last_delivery_at`、`created_at`、`updated_at`;
+仅创建响应额外含 `secret` 明文。新建/编辑/删除/轮换密钥/测试/重试均写操作日志。
+
+#### 可订阅事件
+
+| 事件 | 触发时机 | `data` 字段 |
+|------|---------|-------------|
+| `defect.created` | 新建缺陷 | `defect_id`、`title`、`severity`、`priority`、`status`、`project_id`、`testcase_id`、`plan_id`、`assignee_id`、`reporter_id` |
+| `defect.status_changed` | 缺陷状态实际发生变化 | 同 `defect.created`,另加 `from_status`、`to_status`、`operator` |
+| `run.failed` | 手工执行、自动化批量回写或开放接口回写出现「失败」结果 | `run_source`(`手工执行`/`自动化回写`)、`testcase_id`、`testcase_title`、`plan_id`、`plan_version`、`stage`、`remark`(≤500 字)、`env`;手工执行另带 `run_id` |
+| `stage.advanced` | 阶段推进(含强制推进) | `plan_id`、`plan_version`、`from_stage`、`to_stage`、`forced`、`gate_passed`、`operator` |
+| `plan.completed` | 计划完成(含强制完成) | `plan_id`、`plan_version`、`stage`、`forced`、`gate_passed`、`operator` |
+
+`ping` 为「测试」按钮专用事件(`data` 为 `{"message": "这是一条连通性测试消息"}`),不可订阅。
+
+#### 请求格式与签名
+
+投递报文:
+
+```json
+{ "id": "0f5b1ec7056046f2a54a5f80b8084494", "event": "run.failed", "created_at": "2026-12-22T10:00:00", "project_id": 3, "data": { } }
+```
+
+| 请求头 | 说明 |
+|--------|------|
+| `X-TC-Event` | 事件名,如 `run.failed`;测试为 `ping` |
+| `X-TC-Delivery` | 投递记录编号 |
+| `X-TC-Timestamp` | 发送时的 Unix 秒级时间戳 |
+| `X-TC-Signature` | `sha256=hex(HMAC_SHA256(secret, X-TC-Timestamp + "." + 请求体原文))` |
+| `User-Agent` | `TestCasePlatform-Webhook/1.0` |
+
+- 请求体为 UTF-8 JSON 原文,签名针对原文计算,接收方应先取原始字节再解析
+- 接收方用订阅密钥重算签名并做常量时间比较;可自行校验 `X-TC-Timestamp` 与当前时间差以拒绝重放
+- 不跟随重定向(`3xx` 记为失败);连接与读取超时 8 秒;对方返回 2xx 记为成功,否则记为失败并记录 `HTTP <状态码>`
+- 对方响应体最多留存 1000 字符
+
+#### 投递记录
+
+```
+GET /api/open/webhooks/deliveries?webhook_id=5&project_id=3&event=run.failed&status=failed&limit=100
+```
+
+| 参数 | 说明 |
+|------|------|
+| `webhook_id` / `project_id` | 按订阅、项目收窄 |
+| `event` | 事件名;`ping` 可筛出连通性测试 |
+| `status` | `success` 成功 / `failed` 失败 / `pending` 待投递 |
+| `limit` | 1-500,默认 100 |
+
+列表项:`id`、`webhook_id`、`webhook_name`、`project_id`、`event`、`event_id`(同一次事件广播共用,批量失败的 `run.failed` 共用一个)、
+`status`、`attempts`、`response_code`、`response_body`、`error`、`duration_ms`、`created_at`、`delivered_at`、`payload`(前 2000 字符);
+详情接口返回完整 `payload` 与订阅当前 `url`。
+
+重试 `POST /api/open/webhooks/deliveries/{id}/retry` 按订阅**当前**密钥与地址同步再发一次,`attempts` 累加,
+成功写入 `delivered_at`;`pending` / `success` / `failed` 均可重试。订阅或投递记录不存在返回 404。
+删除订阅会级联删除其全部投递记录。
 
 ---
 

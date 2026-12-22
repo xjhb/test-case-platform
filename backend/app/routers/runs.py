@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import webhooks
 from ..database import get_db
 from ..deps import get_current_user, require_project_access
 from ..logger import log_op
@@ -120,6 +121,18 @@ def create_run(payload: TestRunCreate, db: Session = Depends(get_db), current: U
            detail=f"计划#{plan.id} 阶段{stage}" + (f" 环境:{env.name}" if env else "") +
                   f" 结果:{derived_status}"
                   + (f" (步骤{len(payload.step_results)}条)" if payload.step_results else ""))
+    if derived_status == "失败":
+        webhooks.dispatch(db, plan.project_id, "run.failed", {
+            "run_id": run.id,
+            "run_source": "手工执行",
+            "testcase_id": tc.id,
+            "testcase_title": tc.title,
+            "plan_id": plan.id,
+            "plan_version": plan.version,
+            "stage": stage,
+            "remark": (payload.remark or "")[:500],
+            "env": env.name if env else "",
+        })
     out = TestRunOut.model_validate(run)
     out.env_name = env.name if env else ""
     return out

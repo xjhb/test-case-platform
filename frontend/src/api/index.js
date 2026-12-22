@@ -396,6 +396,27 @@ export const apiTestApi = {
   toDefect: (id, data) => request.post(`/apitest/runs/${id}/to-defect`, data),
 }
 
+// ---- 开放平台(API 令牌 / Webhook 订阅 / 投递记录) ----
+export const openApi = {
+  catalog: () => request.get('/open/catalog'),
+
+  listTokens: () => request.get('/open/tokens'),
+  createToken: (data) => request.post('/open/tokens', data),
+  revokeToken: (id) => request.post(`/open/tokens/${id}/revoke`),
+  removeToken: (id) => request.delete(`/open/tokens/${id}`),
+
+  listWebhooks: (params) => request.get('/open/webhooks', { params }),
+  createWebhook: (data) => request.post('/open/webhooks', data),
+  updateWebhook: (id, data) => request.put(`/open/webhooks/${id}`, data),
+  removeWebhook: (id) => request.delete(`/open/webhooks/${id}`),
+  rotateSecret: (id) => request.post(`/open/webhooks/${id}/rotate-secret`),
+  testWebhook: (id) => request.post(`/open/webhooks/${id}/test`),
+
+  listDeliveries: (params) => request.get('/open/webhooks/deliveries', { params }),
+  getDelivery: (id) => request.get(`/open/webhooks/deliveries/${id}`),
+  retryDelivery: (id) => request.post(`/open/webhooks/deliveries/${id}/retry`),
+}
+
 // ---- 测试用例导出(浏览器直接下载,需手动带 token) ----
 export const testcaseExportUrl = (projectId) => `/api/testcases/export?project_id=${projectId}`
 

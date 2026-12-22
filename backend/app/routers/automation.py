@@ -6,11 +6,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import webhooks
 from ..database import get_db
 from ..deps import get_current_user, require_project_access
 from ..junit import JUnitParseError, parse_junit
 from ..logger import log_op
-from ..models import TestCase, TestPlan, TestRun, User
+from ..models import TestCase, TestEnvironment, TestPlan, TestRun, User
 from ..scope import in_scope
 from .runs import resolve_env
 
@@ -46,29 +47,25 @@ class AutomationBatchResult(BaseModel):
     errors: list[str] = []
 
 
-@router.post("/batch", response_model=AutomationBatchResult)
-def batch_submit_results(
-    payload: AutomationBatchSubmit,
-    db: Session = Depends(get_db),
-    current: User = Depends(get_current_user),
-):
-    """
-    批量提交自动化测试结果
-
-    用于自动化测试框架(API测试/UI自动化)回写执行结果。
-    支持一次提交多个用例的执行结果。
-    """
-    plan = db.get(TestPlan, payload.plan_id)
-    if not plan:
-        raise HTTPException(status_code=404, detail="测试计划不存在")
-    env = resolve_env(db, plan, payload.env_id)
-
+def apply_results(
+    db: Session,
+    plan: TestPlan,
+    results: list,
+    *,
+    stage: str,
+    env: TestEnvironment | None,
+    framework: str = "",
+    build_number: str = "",
+    executed_by: int | None = None,
+) -> tuple[AutomationBatchResult, list[dict]]:
+    """把一批执行结果写成 TestRun(不提交事务)。返回 (汇总, 失败明细列表)"""
     valid_statuses = {"通过", "失败", "阻塞"}
     success_count = 0
     failed_count = 0
     errors = []
+    failed_items: list[dict] = []
 
-    for item in payload.results:
+    for item in results:
         try:
             if item.status not in valid_statuses:
                 errors.append(f"用例#{item.testcase_id}: 状态无效[{item.status}]")
@@ -99,44 +96,83 @@ def batch_submit_results(
                     pass
 
             remark = item.remark
-            if payload.framework:
-                remark = f"[{payload.framework}] {remark}"
-            if payload.build_number:
-                remark = f"[Build#{payload.build_number}] {remark}"
+            if framework:
+                remark = f"[{framework}] {remark}"
+            if build_number:
+                remark = f"[Build#{build_number}] {remark}"
 
             run = TestRun(
                 testcase_id=item.testcase_id,
-                plan_id=payload.plan_id,
-                stage=payload.stage,
+                plan_id=plan.id,
+                stage=stage,
                 status=item.status,
                 remark=remark.strip(),
                 screenshot=item.screenshot,
-                executed_by=current.id,
+                executed_by=executed_by,
                 executed_at=executed_at,
                 duration_seconds=item.duration_seconds,
                 env_id=env.id if env else None,
             )
             db.add(run)
+            tc.status = item.status
             success_count += 1
+            if item.status == "失败":
+                failed_items.append({
+                    "run_source": "自动化回写",
+                    "testcase_id": tc.id,
+                    "testcase_title": tc.title,
+                    "plan_id": plan.id,
+                    "plan_version": plan.version,
+                    "stage": stage,
+                    "remark": remark.strip()[:500],
+                    "env": env.name if env else "",
+                })
         except Exception as e:
             errors.append(f"用例#{item.testcase_id}: {str(e)}")
             failed_count += 1
 
+    return AutomationBatchResult(
+        total=len(results),
+        success=success_count,
+        failed=failed_count,
+        errors=errors[:20],
+    ), failed_items
+
+
+@router.post("/batch", response_model=AutomationBatchResult)
+def batch_submit_results(
+    payload: AutomationBatchSubmit,
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
+    """
+    批量提交自动化测试结果
+
+    用于自动化测试框架(API测试/UI自动化)回写执行结果。
+    支持一次提交多个用例的执行结果。
+    """
+    plan = db.get(TestPlan, payload.plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="测试计划不存在")
+    env = resolve_env(db, plan, payload.env_id)
+
+    result, failed_items = apply_results(
+        db, plan, payload.results,
+        stage=payload.stage, env=env,
+        framework=payload.framework, build_number=payload.build_number,
+        executed_by=current.id,
+    )
     db.commit()
     log_op(
         db,
         current,
         "自动化提交",
         target=f"计划#{payload.plan_id}",
-        detail=f"{payload.framework} Build#{payload.build_number}: 成功{success_count}条,失败{failed_count}条",
+        detail=f"{payload.framework} Build#{payload.build_number}: 成功{result.success}条,失败{result.failed}条",
     )
-
-    return AutomationBatchResult(
-        total=len(payload.results),
-        success=success_count,
-        failed=failed_count,
-        errors=errors[:20],
-    )
+    if failed_items:
+        webhooks.dispatch_many(db, plan.project_id, "run.failed", failed_items)
+    return result
 
 
 def _match_case(name: str, by_title: dict, by_id: dict) -> tuple[TestCase | None, str]:

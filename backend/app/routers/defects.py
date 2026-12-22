@@ -8,6 +8,7 @@ from urllib.parse import quote
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import webhooks
 from ..database import get_db
 from ..dictionaries import check_400, urgent_labels
 from ..deps import accessible_project_ids, get_current_user, require_project_access
@@ -114,6 +115,21 @@ def _is_urgent(db: Session, d: Defect) -> bool:
             or d.priority in urgent_labels(db, "defect_priority", d.project_id))
 
 
+def _webhook_data(d: Defect) -> dict:
+    return {
+        "defect_id": d.id,
+        "title": d.title,
+        "severity": d.severity,
+        "priority": d.priority,
+        "status": d.status,
+        "project_id": d.project_id,
+        "testcase_id": d.testcase_id,
+        "plan_id": d.plan_id,
+        "assignee_id": d.assignee_id,
+        "reporter_id": d.reporter_id,
+    }
+
+
 
 def _notify_assignee(db: Session, d: Defect, operator: User, action: str) -> None:
     if not d.assignee_id or d.assignee_id == operator.id:
@@ -217,6 +233,7 @@ def create_defect(
 
     log_op(db, current, "创建", target=f"缺陷#{d.id}", detail=d.title)
     _notify_assignee(db, d, current, "你被指派了一个缺陷")
+    webhooks.dispatch(db, d.project_id, "defect.created", _webhook_data(d))
 
     return _to_out(db, d)
 
@@ -248,6 +265,7 @@ def update_defect(
 
     changes = []
     status_changed_to = None
+    old_status = None
     assignee_changed = False
     if body.title is not None:
         d.title = body.title
@@ -301,6 +319,11 @@ def update_defect(
             f"/defects?focus={d.id}",
             broadcast=_is_urgent(db, d),
         )
+
+    if status_changed_to:
+        data = _webhook_data(d)
+        data.update({"from_status": old_status, "to_status": status_changed_to, "operator": who})
+        webhooks.dispatch(db, d.project_id, "defect.status_changed", data)
 
     return _to_out(db, d)
 

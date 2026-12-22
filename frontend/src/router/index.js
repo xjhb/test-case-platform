@@ -106,6 +106,12 @@ const routes = [
         meta: { title: '操作日志', requireAdmin: true },
       },
       {
+        path: 'open-platform',
+        name: 'open-platform',
+        component: () => import('../views/OpenPlatform.vue'),
+        meta: { title: '开放平台', requireAdmin: true },
+      },
+      {
         path: 'profile',
         name: 'profile',
         component: () => import('../views/Profile.vue'),

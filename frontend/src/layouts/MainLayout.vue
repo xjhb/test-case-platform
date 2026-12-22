@@ -219,6 +219,10 @@ onBeforeUnmount(() => {
             <el-icon><Calendar /></el-icon>
             <span>阶段时间配置</span>
           </el-menu-item>
+          <el-menu-item index="/open-platform">
+            <el-icon><Connection /></el-icon>
+            <span>开放平台</span>
+          </el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>

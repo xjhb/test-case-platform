@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete as sa_delete, select, update as sa_update
 from sqlalchemy.orm import Session
 
+from .. import webhooks
 from ..database import get_db
 from ..deps import accessible_project_ids, get_current_user, require_project_access
 from ..gates import evaluate, failures_text
@@ -246,6 +247,15 @@ def advance(plan_id: int, payload: StageAdvance | None = None, db: Session = Dep
     log_op(db, current, "强制推进" if forced else "推进", target=f"计划#{plan.id} {plan.version}",
            detail=f"{current_stage} -> {plan.current_stage}"
                   + (f" | 门禁未达标:{failures_text(unmet)} | 理由:{payload.reason.strip()}" if forced else ""))
+    webhooks.dispatch(db, plan.project_id, "stage.advanced", {
+        "plan_id": plan.id,
+        "plan_version": plan.version,
+        "from_stage": current_stage,
+        "to_stage": plan.current_stage,
+        "forced": forced,
+        "gate_passed": not unmet,
+        "operator": current.display_name or current.username,
+    })
     return {
         "id": plan.id,
         "current_stage": plan.current_stage,
@@ -283,6 +293,14 @@ def complete_plan(plan_id: int, payload: StageAdvance | None = None, db: Session
     log_op(db, current, "强制完成" if forced else "完成", target=f"计划#{plan.id} {plan.version}",
            detail=f"阶段{plan.current_stage}"
                   + (f" | 门禁未达标:{failures_text([result])} | 理由:{payload.reason.strip()}" if forced else ""))
+    webhooks.dispatch(db, plan.project_id, "plan.completed", {
+        "plan_id": plan.id,
+        "plan_version": plan.version,
+        "stage": plan.current_stage,
+        "forced": forced,
+        "gate_passed": result["passed"],
+        "operator": current.display_name or current.username,
+    })
     return {"id": plan.id, "status": plan.status, "forced": forced,
             "gate": {"passed": result["passed"], "failures": failures_text([result])}}
 
