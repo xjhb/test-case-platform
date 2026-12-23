@@ -632,4 +632,39 @@ onBeforeUnmount(() => {
   color: #909399;
   font-size: 13px;
 }
+@media (max-width: 768px) {
+  .filter-bar {
+    justify-content: stretch;
+  }
+  .filter-bar .el-select {
+    flex: 1;
+    width: auto !important;
+  }
+  .cards {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .num-card {
+    flex: 0 0 calc(50% - 5px);
+  }
+  .num {
+    font-size: 24px;
+  }
+  .quality-row,
+  .efficiency-row {
+    flex-wrap: wrap;
+  }
+  .quality-row > *,
+  .efficiency-row > * {
+    flex: 1 1 100% !important;
+    min-width: 0;
+  }
+  .stage-cards {
+    flex-wrap: wrap;
+  }
+  .stage-card {
+    flex: 1 1 calc(33.33% - 10px);
+    min-width: 90px;
+  }
+}
 </style>

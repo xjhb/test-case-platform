@@ -72,6 +72,17 @@ export const testcaseApi = {
   saveSteps: (id, steps) => request.put(`/testcases/${id}/steps`, steps),
 }
 
+// 后端 page_size 上限为 200,逐页拉取项目下全部用例(供选择器使用)
+export async function fetchAllTestcases(projectId) {
+  const items = []
+  for (let page = 1; ; page++) {
+    const res = await testcaseApi.list({ project_id: projectId, page, page_size: 200 })
+    const batch = res.items || []
+    items.push(...batch)
+    if (!batch.length || items.length >= (res.total ?? 0)) return items
+  }
+}
+
 // ---- 测试计划(版本/轮次) ----
 export const planApi = {
   list: (params) => request.get('/plans', { params }),

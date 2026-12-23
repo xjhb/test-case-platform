@@ -1,14 +1,27 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
 import { systemApi, notificationApi } from '../api'
+import SideMenu from './SideMenu.vue'
 
+const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const unreadCount = ref(0)
 let pollTimer = null
+
+// ---- 窄屏(≤768px)用抽屉承载侧边菜单 ----
+const isMobile = ref(false)
+const mobileNavOpen = ref(false)
+let mediaQuery = null
+function onMediaChange(e) {
+  isMobile.value = e.matches
+}
+watch(() => route.fullPath, () => {
+  mobileNavOpen.value = false
+})
 
 async function loadUnreadCount() {
   try {
@@ -79,6 +92,9 @@ function checkPasswordExpiring() {
 }
 
 onMounted(async () => {
+  mediaQuery = window.matchMedia('(max-width: 768px)')
+  isMobile.value = mediaQuery.matches
+  mediaQuery.addEventListener('change', onMediaChange)
   try {
     const cfg = await systemApi.getConfig()
     timeoutMinutes.value = cfg.session_timeout_minutes
@@ -97,6 +113,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (idleTimer) clearTimeout(idleTimer)
   if (pollTimer) clearInterval(pollTimer)
+  if (mediaQuery) mediaQuery.removeEventListener('change', onMediaChange)
   ;['mousemove', 'keydown', 'click', 'scroll'].forEach((evt) => {
     window.removeEventListener(evt, resetIdle)
   })
@@ -105,130 +122,18 @@ onBeforeUnmount(() => {
 
 <template>
   <el-container class="layout">
-    <el-aside width="220px" class="aside">
+    <el-aside v-if="!isMobile" width="220px" class="aside">
       <div class="logo">测管平台</div>
-      <el-menu
-        :default-active="$route.path"
-        router
-        background-color="#001529"
-        text-color="#c9d1d9"
-        active-text-color="#ffffff"
-      >
-        <el-menu-item index="/dashboard">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>驾驶舱</span>
-        </el-menu-item>
-        <el-menu-item index="/todo">
-          <el-icon><Bell /></el-icon>
-          <span>我的待办</span>
-        </el-menu-item>
-        <el-sub-menu index="func-test">
-          <template #title>
-            <el-icon><FolderOpened /></el-icon>
-            <span>功能测试管理</span>
-          </template>
-          <el-menu-item index="/projects">
-            <el-icon><Folder /></el-icon>
-            <span>测试项目</span>
-          </el-menu-item>
-          <el-menu-item index="/project-templates">
-            <el-icon><Files /></el-icon>
-            <span>项目模板</span>
-          </el-menu-item>
-          <el-menu-item index="/settings/dict">
-            <el-icon><Notebook /></el-icon>
-            <span>数据字典</span>
-          </el-menu-item>
-          <el-menu-item index="/plans">
-            <el-icon><Tickets /></el-icon>
-            <span>项目批次</span>
-          </el-menu-item>
-          <el-menu-item index="/environments">
-            <el-icon><Monitor /></el-icon>
-            <span>测试环境</span>
-          </el-menu-item>
-          <el-menu-item index="/gates">
-            <el-icon><Lock /></el-icon>
-            <span>阶段门禁</span>
-          </el-menu-item>
-          <el-menu-item index="/calendar">
-            <el-icon><Calendar /></el-icon>
-            <span>测试日历</span>
-          </el-menu-item>
-          <el-menu-item index="/requirements">
-            <el-icon><List /></el-icon>
-            <span>需求管理</span>
-          </el-menu-item>
-          <el-menu-item index="/testcases">
-            <el-icon><Document /></el-icon>
-            <span>测试需求</span>
-          </el-menu-item>
-          <el-menu-item index="/lineage">
-            <el-icon><Share /></el-icon>
-            <span>数据血缘</span>
-          </el-menu-item>
-        </el-sub-menu>
-        <el-menu-item index="/defects">
-          <el-icon><WarningFilled /></el-icon>
-          <span>缺陷管理</span>
-        </el-menu-item>
-        <el-menu-item index="/reports">
-          <el-icon><DocumentChecked /></el-icon>
-          <span>测试报告</span>
-        </el-menu-item>
-        <el-menu-item index="/automation">
-          <el-icon><Connection /></el-icon>
-          <span>自动化集成</span>
-        </el-menu-item>
-        <el-menu-item index="/apitests">
-          <el-icon><Promotion /></el-icon>
-          <span>接口测试</span>
-        </el-menu-item>
-        <el-menu-item v-if="auth.role === 'admin'" index="/integrations">
-          <el-icon><Link /></el-icon>
-          <span>外部工具集成</span>
-        </el-menu-item>
-        <el-sub-menu v-if="auth.role === 'admin'" index="outsourcing">
-          <template #title>
-            <el-icon><UserFilled /></el-icon>
-            <span>外包管理</span>
-          </template>
-          <el-menu-item index="/users">
-            <el-icon><User /></el-icon>
-            <span>外包人员管理</span>
-          </el-menu-item>
-          <el-menu-item index="/teams">
-            <el-icon><UserFilled /></el-icon>
-            <span>团队管理</span>
-          </el-menu-item>
-        </el-sub-menu>
-        <el-sub-menu v-if="auth.role === 'admin'" index="settings">
-          <template #title>
-            <el-icon><Setting /></el-icon>
-            <span>后台管理</span>
-          </template>
-          <el-menu-item index="/logs">
-            <el-icon><List /></el-icon>
-            <span>操作日志</span>
-          </el-menu-item>
-          <el-menu-item index="/settings/security">
-            <el-icon><Lock /></el-icon>
-            <span>安全登录</span>
-          </el-menu-item>
-          <el-menu-item index="/settings/stage">
-            <el-icon><Calendar /></el-icon>
-            <span>阶段时间配置</span>
-          </el-menu-item>
-          <el-menu-item index="/open-platform">
-            <el-icon><Connection /></el-icon>
-            <span>开放平台</span>
-          </el-menu-item>
-        </el-sub-menu>
-      </el-menu>
+      <SideMenu />
     </el-aside>
-    <el-container>
+    <el-container class="body-col">
       <el-header class="header">
-        <div class="title">{{ $route.meta.title || '' }}</div>
+        <div class="header-left">
+          <el-button v-if="isMobile" class="nav-toggle" text @click="mobileNavOpen = true">
+            <el-icon :size="20"><Expand /></el-icon>
+          </el-button>
+          <div class="title">{{ $route.meta.title || '' }}</div>
+        </div>
         <div class="user">
           <el-badge :value="unreadCount" :hidden="unreadCount === 0" class="notification-badge">
             <el-button text @click="router.push('/notifications')">
@@ -253,12 +158,26 @@ onBeforeUnmount(() => {
         <router-view />
       </el-main>
     </el-container>
+    <el-drawer
+      v-model="mobileNavOpen"
+      direction="ltr"
+      size="240px"
+      :with-header="false"
+      class="mobile-nav-drawer"
+    >
+      <div class="logo">测管平台</div>
+      <SideMenu @select="mobileNavOpen = false" />
+    </el-drawer>
   </el-container>
 </template>
 
 <style scoped>
 .layout {
   height: 100vh;
+  height: 100dvh;
+}
+.body-col {
+  min-width: 0;
 }
 .aside {
   background: #001529;
@@ -283,6 +202,19 @@ onBeforeUnmount(() => {
 .header .title {
   font-size: 18px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.nav-toggle {
+  padding: 6px 8px;
+  margin-left: -6px;
 }
 .header .user {
   display: flex;
@@ -312,5 +244,28 @@ onBeforeUnmount(() => {
 }
 .main {
   background: #f0f2f5;
+}
+@media (max-width: 768px) {
+  .header {
+    padding: 0 10px;
+  }
+  .header .title {
+    font-size: 16px;
+  }
+  .header .name {
+    max-width: 76px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .user-dropdown {
+    padding: 4px 2px;
+  }
+  .notification-badge {
+    margin-right: 2px;
+  }
+  .main {
+    padding: 10px;
+  }
 }
 </style>

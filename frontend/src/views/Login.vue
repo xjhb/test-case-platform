@@ -73,6 +73,7 @@ async function submit() {
 <style scoped>
 .login-wrap {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -99,5 +100,14 @@ async function submit() {
   color: #c0c4cc;
   font-size: 12px;
   text-align: center;
+}
+@media (max-width: 768px) {
+  .login-wrap {
+    padding: 16px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 380px;
+  }
 }
 </style>

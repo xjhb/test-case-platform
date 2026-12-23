@@ -1834,4 +1834,31 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: normal;
 }
+@media (max-width: 768px) {
+  .testcase-page {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .folder-sidebar {
+    width: 100%;
+    min-width: 0;
+    max-height: none;
+  }
+  .stats {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stat-card {
+    flex: 1 1 calc(50% - 4px);
+  }
+  .filter > .el-select,
+  .filter > .el-input {
+    flex: 1 1 100%;
+    width: 100% !important;
+  }
+  .filter > .el-button {
+    margin-left: 0 !important;
+  }
+}
 </style>

@@ -2,7 +2,7 @@
 import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { planApi, projectApi, reportApi, p2Api, testcaseApi, gateApi, envApi } from '../api'
+import { planApi, projectApi, reportApi, p2Api, fetchAllTestcases, gateApi, envApi } from '../api'
 import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
@@ -471,9 +471,9 @@ async function openScope(row) {
   try {
     const [scope, cases] = await Promise.all([
       planApi.cases(row.id),
-      testcaseApi.list({ project_id: row.project_id, page_size: 500 }),
+      fetchAllTestcases(row.project_id),
     ])
-    scopeAllCases.value = cases.items || []
+    scopeAllCases.value = cases || []
     scopeSelected.value = scope.scoped ? [...scope.case_ids] : []
   } catch (e) {
     scopeAllCases.value = []

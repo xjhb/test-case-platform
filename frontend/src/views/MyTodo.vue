@@ -50,7 +50,7 @@ onMounted(load)
 <template>
   <div v-loading="loading">
     <template v-if="data">
-      <el-row :gutter="12">
+      <el-row :gutter="12" class="todo-stats">
         <el-col v-for="g in groups" :key="g.key" :span="4">
           <el-card shadow="hover" class="stat-card">
             <div class="stat-value" :class="{ zero: g.value === 0 }">{{ g.value }}</div>
@@ -229,5 +229,12 @@ onMounted(load)
 .stat-label {
   font-size: 13px;
   color: #606266;
+}
+@media (max-width: 768px) {
+  .todo-stats .el-col {
+    flex: 0 0 50% !important;
+    max-width: 50% !important;
+    margin-bottom: 8px;
+  }
 }
 </style>

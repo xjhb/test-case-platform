@@ -16,3 +16,103 @@ body {
 * {
   box-sizing: border-box;
 }
+
+/* 移动端侧边导航抽屉:贴边铺满,logo 与菜单同为深色底 */
+.mobile-nav-drawer .el-drawer__body {
+  padding: 0;
+}
+.mobile-nav-drawer .logo {
+  background: #001529;
+}
+
+/* ---- 移动端适配(≤768px) ---- */
+@media (max-width: 768px) {
+  /* 弹窗/抽屉/消息框不超出视口 */
+  .el-dialog {
+    width: 94vw !important;
+    max-width: 94vw;
+    margin-top: 5vh !important;
+    margin-bottom: 5vh !important;
+  }
+  .el-dialog__body {
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+  .el-message-box {
+    width: 90vw !important;
+    max-width: 90vw;
+  }
+  .el-drawer {
+    max-width: 100vw !important;
+  }
+  .el-message {
+    min-width: 0;
+    max-width: 92vw;
+  }
+
+  /* 栅格在窄屏下一律单列 */
+  .el-row > [class*='el-col-'] {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* 行内筛选表单:每个筛选项占满一行 */
+  .el-form--inline .el-form-item {
+    display: flex;
+    width: 100%;
+    margin-right: 0;
+  }
+  .el-form--inline .el-form-item__content {
+    flex: 1;
+    min-width: 0;
+  }
+  .el-form--inline .el-form-item__content > .el-select,
+  .el-form--inline .el-form-item__content > .el-input,
+  .el-form--inline .el-form-item__content > .el-date-editor {
+    width: 100% !important;
+  }
+
+  /* 通用页面结构 */
+  .page-header,
+  .toolbar,
+  .filter-bar,
+  .filter,
+  .summary,
+  .header-actions {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .page-header h2 {
+    font-size: 18px;
+  }
+  .pagination,
+  .pager {
+    justify-content: center;
+  }
+  .el-pagination {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    justify-content: center;
+  }
+  .el-card__body {
+    padding: 12px;
+  }
+
+  /* 表格固定列在窄屏会盖住大半屏幕,取消吸边,回归横向滚动 */
+  body .el-table .el-table-fixed-column--left,
+  body .el-table .el-table-fixed-column--right,
+  body .el-table__header-wrapper tr th.el-table-fixed-column--left,
+  body .el-table__header-wrapper tr th.el-table-fixed-column--right,
+  body .el-table__body-wrapper tr td.el-table-fixed-column--left,
+  body .el-table__body-wrapper tr td.el-table-fixed-column--right,
+  body .el-table__footer-wrapper tr td.el-table-fixed-column--left,
+  body .el-table__footer-wrapper tr td.el-table-fixed-column--right,
+  body .el-table__footer-wrapper tr th.el-table-fixed-column--left,
+  body .el-table__footer-wrapper tr th.el-table-fixed-column--right {
+    position: static !important;
+    box-shadow: none !important;
+  }
+  body .el-table [class*='el-table-fixed-column--']::before {
+    display: none !important;
+  }
+}

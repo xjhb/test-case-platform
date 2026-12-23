@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { apiTestApi, projectApi, envApi, planApi, testcaseApi } from '../api'
+import { apiTestApi, projectApi, envApi, planApi, fetchAllTestcases } from '../api'
 import { useDict } from '../composables/useDict'
 
 const STAGES = ['SIT', 'UAT', 'PRE']
@@ -58,11 +58,11 @@ async function loadProjectScoped() {
   const [es, ps, tcs] = await Promise.all([
     envApi.list({ project_id: projectId.value }),
     planApi.list({ project_id: projectId.value }),
-    testcaseApi.list({ project_id: projectId.value, page_size: 500 }),
+    fetchAllTestcases(projectId.value),
   ])
   envs.value = es.filter((e) => e.status !== '已停用')
   plans.value = ps
-  testcases.value = tcs.items || []
+  testcases.value = tcs || []
 }
 
 async function reloadAll() {
@@ -453,7 +453,7 @@ onMounted(async () => {
     <el-alert type="info" :closable="false" show-icon style="margin-bottom: 12px"
               title="接口用例直接发真实 HTTP 请求并按断言判定;关联功能用例并指定测试批次后,执行结果会回写成一条功能执行记录,进入通过率、报告与阶段门禁的同一套口径。认证信息与敏感请求头一律脱敏留存。" />
 
-    <el-row v-if="stats" :gutter="12" style="margin-bottom: 12px">
+    <el-row v-if="stats" :gutter="12" class="metrics-row" style="margin-bottom: 12px">
       <el-col :span="4"><el-card shadow="never"><div class="metric"><b>{{ stats.cases.total }}</b><span>接口用例</span></div></el-card></el-col>
       <el-col :span="4"><el-card shadow="never"><div class="metric"><b>{{ stats.cases.never_run }}</b><span>从未执行</span></div></el-card></el-col>
       <el-col :span="4"><el-card shadow="never"><div class="metric"><b>{{ stats.scenarios }}</b><span>场景</span></div></el-card></el-col>
@@ -1076,5 +1076,12 @@ onMounted(async () => {
   white-space: pre-wrap;
   word-break: break-all;
   margin: 0;
+}
+@media (max-width: 768px) {
+  .metrics-row .el-col {
+    flex: 0 0 50% !important;
+    max-width: 50% !important;
+    margin-bottom: 8px;
+  }
 }
 </style>
